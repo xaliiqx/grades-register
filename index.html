@@ -578,6 +578,7 @@
         </select>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn gold" onclick="openBulkScore()">➕ إضافة درجات للجميع</button>
         <button class="btn" onclick="printRegister()">🖨️ طباعة</button>
         <button class="btn" onclick="exportExcel()">📊 تصدير Excel</button>
       </div>
@@ -645,6 +646,7 @@
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn gold" onclick="openBulkScore()">➕ إضافة درجات للجميع</button>
         <button class="btn" onclick="printRegister()">🖨️ طباعة</button>
         <button class="btn" onclick="exportMonitorExcel()">📊 تصدير Excel</button>
       </div>
@@ -2070,6 +2072,98 @@ function triggerInstall(){
     document.getElementById('installBtn').style.display = 'none';
   });
 }
+</script>
+
+<div id="bsModal" class="no-print" onclick="if(event.target===this)closeBulkScore()" style="position:fixed;inset:0;background:rgba(10,15,30,.6);z-index:9999;display:none;align-items:center;justify-content:center;padding:12px">
+ <div class="wheel-box" style="max-width:420px">
+  <div class="wheel-head"><span>➕ إضافة درجات لكل الطلاب</span><button onclick="closeBulkScore()">✕</button></div>
+  <div class="wheel-body" style="text-align:right">
+   <label style="font-weight:700;font-size:14px">أضف الدرجات إلى:</label>
+   <select id="bsTarget" class="sortsel" style="width:100%;margin:6px 0 10px">
+    <optgroup label="السجل الرئيسي">
+     <option value="M:m1a">شهر1 (فصل1)</option><option value="M:m2a">شهر2 (فصل1)</option><option value="M:m3a">شهر3 (فصل1)</option>
+     <option value="M:midYear">نصف السنة</option>
+     <option value="M:m1b">شهر1 (فصل2)</option><option value="M:m2b">شهر2 (فصل2)</option><option value="M:m3b">شهر3 (فصل2)</option>
+     <option value="M:effortA">سعي الفصل الأول</option><option value="M:effortB">سعي الفصل الثاني</option><option value="M:annual">السعي السنوي</option>
+    </optgroup>
+    <optgroup label="سجل المتابعة (الفصل المفتوح) — اليومي والشهري">
+     <option value="N:prep1">تحضير 1</option><option value="N:prep2">تحضير 2</option><option value="N:prep3">تحضير 3</option><option value="N:prep4">تحضير 4</option>
+     <option value="N:activity">النشاط</option><option value="N:attendance">الحضور</option><option value="N:behavior">السلوك</option><option value="N:notebook">الدفتر</option>
+     <option value="N:oral">مجموع الشفوي</option><option value="N:exam">امتحان الشهر</option>
+    </optgroup>
+   </select>
+   <label style="font-weight:700;font-size:14px">المقدار:</label>
+   <div style="display:flex;gap:8px;margin:6px 0 10px;align-items:center">
+    <button class="btn" type="button" onclick="document.getElementById('bsAmount').value=5">5</button>
+    <button class="btn" type="button" onclick="document.getElementById('bsAmount').value=10">10</button>
+    <input id="bsAmount" type="number" min="0" value="5" inputmode="decimal" onfocus="this.select()" style="flex:1;padding:8px;border:1px solid var(--line);border-radius:8px;font:700 16px 'Cairo',sans-serif;text-align:center">
+    <select id="bsSign" class="sortsel"><option value="1">＋ إضافة</option><option value="-1">－ طرح</option></select>
+   </div>
+   <label style="font-weight:700;font-size:14px">على:</label>
+   <select id="bsScope" class="sortsel" style="width:100%;margin:6px 0 8px"><option value="cur">هذه الشعبة فقط</option><option value="all">كل الشعب</option></select>
+   <label class="wheel-opt" style="justify-content:flex-start"><input type="checkbox" id="bsSkipEmpty"> تخطي الطلاب الذين ليس لديهم درجة (الخانة فارغة)</label>
+   <div id="bsMsg" style="min-height:22px;font-size:13px;color:#2E7D32;font-weight:700;margin:6px 0"></div>
+   <div class="wheel-btns"><button onclick="applyBulkScore()">✔ تطبيق</button><button class="alt" id="bsUndoBtn" onclick="undoBulkScore()" disabled>↩ تراجع</button></div>
+  </div>
+ </div>
+</div>
+<script>
+var bsUndoStack=[];
+function openBulkScore(){
+  if(currentSection==='overview'){ alert('اختر شعبة أولاً'); return; }
+  var tg=document.getElementById('bsTarget');
+  var pref = currentMode==='monitor' ? 'N:prep1' : 'M:m1a';
+  if(tg.value.indexOf(currentMode==='monitor'?'N:':'M:')!==0) tg.value=pref;
+  document.getElementById('bsMsg').textContent=''; bsUpdateUndo();
+  document.getElementById('bsModal').style.display='flex';
+}
+function closeBulkScore(){ document.getElementById('bsModal').style.display='none'; }
+function bsUpdateUndo(){
+  var b=document.getElementById('bsUndoBtn'); b.disabled=!bsUndoStack.length;
+  b.textContent='↩ تراجع'+(bsUndoStack.length?' ('+bsUndoStack.length+')':'');
+}
+function applyBulkScore(){
+  var tv=document.getElementById('bsTarget').value.split(':'), kind=tv[0], field=tv[1];
+  var amt=parseFloat(document.getElementById('bsAmount').value); if(isNaN(amt)||amt<=0){ alert('اكتب مقداراً صحيحاً'); return; }
+  amt*=parseInt(document.getElementById('bsSign').value,10);
+  var skip=document.getElementById('bsSkipEmpty').checked;
+  var secs = document.getElementById('bsScope').value==='all' ? SECTIONS : [currentSection];
+  var max = kind==='M' ? 100 : MON_MAX[field], log=[], cnt=0;
+  secs.forEach(function(sec){
+    (state.sections[sec]||[]).forEach(function(s){
+      var o = kind==='M' ? s : getMonRecord(s.id);
+      var cur=Number(o[field]||0);
+      if(skip && cur<=0) return;
+      var keys = kind==='M' ? [field, field+'Manual'] : [field,'oral','oralManual'];
+      var before={}; keys.forEach(function(k){ before[k]=o[k]; });
+      var nv=Math.max(0,Math.min(max,cur+amt));
+      if(nv===cur) return;
+      o[field]=nv;
+      if(kind==='M'){ if(field==='effortA'||field==='effortB'||field==='annual') o[field+'Manual']=true; }
+      else if(field==='oral'){ o.oralManual=true; }
+      else if(PARTS_FIELDS.indexOf(field)>=0 && !o.oralManual){ o.oral=autoOralOf(o); }
+      log.push({kind:kind,id:s.id,sec:sec,sem:currentSemester,before:before}); cnt++;
+    });
+  });
+  if(!cnt){ document.getElementById('bsMsg').style.color='#B0123A'; document.getElementById('bsMsg').textContent='لا يوجد طلاب تغيّرت درجاتهم'; return; }
+  bsUndoStack.push(log); bsUpdateUndo();
+  document.getElementById('bsMsg').style.color='#2E7D32'; document.getElementById('bsMsg').textContent='تم التطبيق على '+cnt+' طالب';
+  bsRefresh(); scheduleCloudSave();
+}
+function undoBulkScore(){
+  var log=bsUndoStack.pop(); if(!log) return;
+  log.forEach(function(e){
+    var o;
+    if(e.kind==='M'){ o=(state.sections[e.sec]||[]).find(function(x){return x.id===e.id;}); }
+    else { o=(state.monitor[e.sem]||{})[e.id]; }
+    if(!o) return;
+    Object.keys(e.before).forEach(function(k){ if(e.before[k]===undefined) delete o[k]; else o[k]=e.before[k]; });
+  });
+  bsUpdateUndo();
+  document.getElementById('bsMsg').style.color='#2E7D32'; document.getElementById('bsMsg').textContent='تم التراجع عن آخر عملية';
+  bsRefresh(); scheduleCloudSave();
+}
+function bsRefresh(){ try{ renderTable(); }catch(e){} try{ renderMonitorTable(); }catch(e){} }
 </script>
 </body>
 </html>
